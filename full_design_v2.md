@@ -1,453 +1,159 @@
 # 二维 CAD 分层评估体系 v2
 
-## 总体定义
+## 文档定位
 
-本评估体系用于比较 Agent 生成 CAD 与人工参考 CAD 的内容一致性。输入只使用参考 DXF 和生成 DXF 中可直接获得的二维 CAD 对象，不依赖 DSL，也不引入外部工程规则表。
+本文档用于记录二维 CAD 评估体系的总体分层、每个 Level 的评估范围和评估内容。它不是各 Level 的实现说明，也不替代 `step_logs/` 中的细化设计。
 
-评估采用 Level0 到 Level3 的分层结构：
+具体指标定义、匹配逻辑、公式、阈值、权重和输出字段，以 `step_logs/` 下对应 Level 文档为准。
 
-| 层级 | 名称 | 评估范围 | 主分数 |
-| --- | --- | --- | --- |
-| Level0 | 全局坐标一致性 | 整张图的全局位置、尺度、方向 | $S_{\mathrm{align}}$ |
-| Level1 | 形状级几何一致性 | 三角形、矩形、圆形、多边形等独立形状对象 | $S_{\mathrm{shape}}$ |
-| Level2 | 标注与文本一致性 | 文字、编号、尺寸值、角度值等标注对象 | $S_{\mathrm{anno}}$ |
-| Level3 | 标注与工程对象关系语义一致性 | 标注是否关联到正确工程对象，并表达正确关系 | $S_{\mathrm{semantic}}$ |
+## 总体分层
 
-层级依赖关系为：
+评估体系按 Level0 到 Level3 分层组织：
 
-$$
-\mathrm{Level0}\rightarrow\{\mathrm{Level1},\mathrm{Level2}\}\rightarrow\mathrm{Level3}
-$$
+| 层级 | 名称 | 核心问题 |
+| --- | --- | --- |
+| Level0 | 全局坐标一致性 | 生成 CAD 的整体坐标框架是否与参考 CAD 一致 |
+| Level1 | 形状级几何一致性 | 生成 CAD 是否复现参考 CAD 中的主要形状对象 |
+| Level2 | 标注与文本一致性 | 生成 CAD 是否复现参考 CAD 中的标注和文本对象 |
+| Level3 | 标注与工程对象关系语义一致性 | 生成 CAD 是否复现标注与工程对象之间的关系 |
 
-Level0 提供全局对齐背景；Level1 和 Level2 在对齐后的 CAD 对象上分别评价形状与标注；Level3 使用 Level1 的形状匹配结果和 Level2 的标注匹配结果，评价标注与工程对象之间的关系一致性。
+层级关系为：
 
----
+- Level0 为后续评估提供全局对齐背景。
+- Level1 和 Level2 分别评价几何形状与标注文本，是两个相对独立的内容层。
+- Level3 基于 Level1 的对象匹配结果和 Level2 的标注匹配结果，评价跨对象关系。
 
 ## Level0：全局坐标一致性
 
 ### 评估范围
 
-Level0 评价生成 CAD 与参考 CAD 在全局坐标框架上的一致程度。该层只看整张图的整体几何框架，包括：
+Level0 评价整张生成 CAD 与参考 CAD 在全局坐标框架上的一致程度。
 
-- 整体位置是否一致。
-- 整体尺度是否一致。
-- 整体方向是否一致。
+该层覆盖：
 
-Level0 不评价局部图元是否缺失，不评价形状类型是否正确，不评价标注内容，也不评价工程语义。
+- 整体位置。
+- 整体尺度。
+- 整体方向。
+
+该层不覆盖：
+
+- 局部图元缺失。
+- 图元类型错误。
+- 标注内容错误。
+- 工程对象关系错误。
 
 ### 评估内容
 
-Level0 从参考 CAD 和生成 CAD 的二维几何点集中提取全局特征：
+Level0 关注生成 CAD 是否处在与参考 CAD 相同的全局空间框架中。它回答的是“整张图有没有整体偏移、整体缩放或整体旋转”的问题。
 
-- 几何中心 $c_G,c_P$。
-- 包围盒对角线长度 $d_G,d_P$。
-- 主方向 $\theta_G,\theta_P$。
+这一层的结果主要用于判断后续局部对象比较是否建立在合理的全局对齐基础上。
 
-对应计算三个误差：
-
-$$
-E_t=\frac{\lVert c_P-c_G\rVert_2}{d_G}
-$$
-
-$$
-E_s=\left|\log\frac{d_P}{d_G}\right|
-$$
-
-$$
-E_r=\frac{\min\left(|\theta_P-\theta_G|,\ 180^\circ-|\theta_P-\theta_G|\right)}{180^\circ}
-$$
-
-三个误差分别转换为一致性分数：
-
-$$
-S_t=\max\left(0,\ 1-\frac{E_t}{\tau_t}\right)
-$$
-
-$$
-S_s=\max\left(0,\ 1-\frac{E_s}{\tau_s}\right)
-$$
-
-$$
-S_r=\max\left(0,\ 1-\frac{E_r}{\tau_r}\right)
-$$
-
-Level0 总分为：
-
-$$
-S_{\mathrm{align}}=w_tS_t+w_sS_s+w_rS_r
-$$
-
-默认权重为：
-
-$$
-w_t=0.5,\quad w_s=0.3,\quad w_r=0.2
-$$
-
-输出指标为：
-
-$$
-\left(S_{\mathrm{align}},\ S_t,\ S_s,\ S_r,\ E_t,\ E_s,\ E_r\right)
-$$
-
----
+详细定义见 `step_logs/level0_global_alignment.md`。
 
 ## Level1：形状级几何一致性
 
 ### 评估范围
 
-Level1 评价生成 CAD 与参考 CAD 在形状级几何对象上的一致程度。该层关注独立形状对象本身，包括：
+Level1 评价生成 CAD 与参考 CAD 在独立形状对象上的一致程度。
+
+该层覆盖：
 
 - 三角形。
 - 矩形。
 - 圆形。
 - 多边形。
+- 其他可归入独立二维形状对象的闭合几何轮廓。
 
-形状对象由 CAD 中的二维闭合几何轮廓或圆形对象得到。Level1 只评价形状数量、形状类型和形状参数，不评价文字标注、尺寸标注、连接关系或工程语义。
+该层不覆盖：
+
+- 文字标注。
+- 尺寸标注。
+- 标注和对象的关联关系。
+- 线缆、设备或区域的工程语义是否正确。
 
 ### 评估内容
 
-单个形状对象定义为：
+Level1 关注生成 CAD 是否生成了参考 CAD 中应有的形状对象，以及这些形状对象在类型、数量和几何参数上是否一致。
 
-$$
-o=(t,c,a,b,\phi)
-$$
+这一层回答的是“图里的主要几何形状有没有生成对、有没有漏、多、错、偏”的问题。
 
-其中，$t$ 表示形状类型，$c$ 表示形状中心，$a$ 表示面积，$b$ 表示包围盒，$\phi$ 表示主方向。
-
-参考形状 $g_i$ 与生成形状 $p_j$ 的匹配条件为：
-
-$$
-\operatorname{match}(g_i,p_j)
-=
-\mathbf{1}
-\left(
-t_i=t_j
-\land
-\operatorname{IoU}(b_i,b_j)\ge \tau_b
-\right)
-$$
-
-匹配结果形成一对一匹配集合 $\mathcal{M}$。基于 $\mathcal{M}$ 计算形状匹配完整性：
-
-$$
-F1_{\mathrm{shape}}
-=
-\frac{
-2\operatorname{Precision}_{\mathrm{shape}}\operatorname{Recall}_{\mathrm{shape}}
-}{
-\operatorname{Precision}_{\mathrm{shape}}+\operatorname{Recall}_{\mathrm{shape}}
-}
-$$
-
-对每一对匹配形状，计算参数一致性：
-
-$$
-S_{\mathrm{one}}(g,p)
-=
-w_cS_c(g,p)
-+
-w_aS_a(g,p)
-+
-w_bS_b(g,p)
-+
-w_\phi S_\phi(g,p)
-$$
-
-其中：
-
-- $S_c$ 评价形状中心位置偏差。
-- $S_a$ 评价形状面积偏差。
-- $S_b$ 评价包围盒重合程度。
-- $S_\phi$ 评价形状方向偏差。
-
-整体参数一致性为：
-
-$$
-S_{\mathrm{param}}
-=
-\frac{1}{|\mathcal{M}|}
-\sum_{(g,p)\in\mathcal{M}}
-S_{\mathrm{one}}(g,p)
-$$
-
-Level1 总分为：
-
-$$
-S_{\mathrm{shape}}
-=
-w_mF1_{\mathrm{shape}}
-+
-w_pS_{\mathrm{param}}
-$$
-
-默认权重为：
-
-$$
-w_m=0.6,\quad w_p=0.4
-$$
-
-输出指标为：
-
-$$
-\left(
-S_{\mathrm{shape}},
-F1_{\mathrm{shape}},
-\operatorname{Precision}_{\mathrm{shape}},
-\operatorname{Recall}_{\mathrm{shape}},
-S_{\mathrm{param}},
-S_c,
-S_a,
-S_b,
-S_\phi
-\right)
-$$
-
----
+详细定义见 `step_logs/level1_geometry_fidelity.md`。
 
 ## Level2：标注与文本一致性
 
 ### 评估范围
 
-Level2 评价生成 CAD 与参考 CAD 在标注与文本对象上的一致程度。该层关注标注对象本身，包括：
+Level2 评价生成 CAD 与参考 CAD 在标注与文本对象上的一致程度。
+
+该层覆盖：
 
 - 普通文字。
-- 尺寸标注。
-- 角度标注。
 - 编号或标签。
+- 尺寸值。
+- 角度值。
+- 其他说明类文本对象。
 
-Level2 只评价标注数量、标注类型、内容、位置、尺度和方向，不评价标注是否指向正确形状，不评价编号是否属于正确设备，也不评价尺寸是否量到正确对象。
+该层不覆盖：
+
+- 标注是否指向正确对象。
+- 编号是否归属于正确设备。
+- 尺寸是否测量了正确对象或距离。
+- 文本背后的工程语义关系是否正确。
 
 ### 评估内容
 
-单个标注对象定义为：
+Level2 关注生成 CAD 是否复现了参考 CAD 中的标注和文本对象，以及这些对象在类型、内容、位置、尺度和方向上是否一致。
 
-$$
-o^{(a)}=(t,v,c,h,\phi)
-$$
+这一层回答的是“图里的文字、编号、尺寸值和角度值有没有生成对、内容是否正确、摆放是否合理”的问题。
 
-其中，$t$ 表示标注类型，$v$ 表示标注内容，$c$ 表示位置中心，$h$ 表示文字高度或标注尺度，$\phi$ 表示标注方向。
-
-参考标注 $g_i^{(a)}$ 与生成标注 $p_j^{(a)}$ 的匹配条件为：
-
-$$
-\operatorname{match}(g_i^{(a)},p_j^{(a)})
-=
-\mathbf{1}
-\left(
-t_i=t_j
-\land
-\lVert c_i-c_j\rVert_2\le \tau_c
-\right)
-$$
-
-匹配不要求内容相同，内容正确性单独评价。匹配结果形成一对一匹配集合 $\mathcal{M}_a$，并计算：
-
-$$
-F1_{\mathrm{anno}}
-=
-\frac{
-2\operatorname{Precision}_{\mathrm{anno}}\operatorname{Recall}_{\mathrm{anno}}
-}{
-\operatorname{Precision}_{\mathrm{anno}}+\operatorname{Recall}_{\mathrm{anno}}
-}
-$$
-
-Level2 的内容一致性包括：
-
-- 内容一致性 $S_{\mathrm{value}}$：文本内容完全一致，数值内容按容忍阈值计算偏差。
-- 位置一致性 $S_{\mathrm{loc}}$：标注位置中心偏差越小分数越高。
-- 尺度与方向一致性 $S_{\mathrm{style}}$：综合文字高度、标注尺度和方向偏差。
-
-Level2 总分为：
-
-$$
-S_{\mathrm{anno}}
-=
-w_mF1_{\mathrm{anno}}
-+
-w_vS_{\mathrm{value}}
-+
-w_lS_{\mathrm{loc}}
-+
-w_sS_{\mathrm{style}}
-$$
-
-默认权重为：
-
-$$
-w_m=0.35,\quad
-w_v=0.40,\quad
-w_l=0.15,\quad
-w_s=0.10
-$$
-
-输出指标为：
-
-$$
-\left(
-S_{\mathrm{anno}},
-F1_{\mathrm{anno}},
-\operatorname{Precision}_{\mathrm{anno}},
-\operatorname{Recall}_{\mathrm{anno}},
-S_{\mathrm{value}},
-S_{\mathrm{loc}},
-S_{\mathrm{style}},
-S_h,
-S_\phi
-\right)
-$$
-
----
+详细定义见 `step_logs/level2_annotation_text_consistency.md`。
 
 ## Level3：标注与工程对象关系语义一致性
 
 ### 评估范围
 
-Level3 评价生成 CAD 是否复现参考 CAD 中已经存在的标注和工程对象关系。该层关注标注指向、归属、测量和描述关系，包括：
+Level3 评价生成 CAD 是否复现参考 CAD 中已经存在的标注与工程对象关系。
 
-- 编号、名称或标签是否归属于正确设备、区域或对象。
-- 尺寸标注是否测量正确对象长度、对象间距或对象到边界距离。
-- 角度标注是否描述正确方向或夹角。
-- 说明文字是否描述正确设备、区域、边界或图面对象。
-- 线缆标签、路径说明或走向文字是否描述正确线缆路径。
+该层覆盖：
 
-Level3 是当前体系的最后一层。它只评价参考 CAD 中已有标注-对象关系是否被生成 CAD 复现，不评价设备布置是否满足规范、间距是否合规、接地或线缆是否满足工程规则，也不评价设计可交付性。
+- 编号、名称或标签与设备、区域、对象之间的归属关系。
+- 尺寸标注与被测对象、对象间距或边界距离之间的测量关系。
+- 角度标注与方向、夹角之间的描述关系。
+- 说明文字与设备、区域、边界或图面对象之间的描述关系。
+- 线缆标签、路径说明或走向文字与线缆路径之间的描述关系。
+
+该层不覆盖：
+
+- 设备布置是否满足工程规范。
+- 间距、接地、供电或线缆是否满足外部规则。
+- 设计是否具备可交付性。
+- 参考 CAD 中不存在的新工程规则判断。
 
 ### 评估内容
 
-Level3 使用两个前置匹配集合：
+Level3 关注标注和工程对象之间的关系是否被正确复现。即使某个标注文本在 Level2 中内容正确，如果它指向了错误对象，Level3 仍会把它识别为关系层面的错误。
 
-$$
-\mathcal{M}_s\subseteq G\times P
-$$
+这一层回答的是“标注有没有贴到、指向或描述正确的工程对象”的问题。
 
-$$
-\mathcal{M}_a\subseteq G^{(a)}\times P^{(a)}
-$$
-
-其中，$\mathcal{M}_s$ 来自 Level1，表示参考形状与生成形状的对应关系；$\mathcal{M}_a$ 来自 Level2，表示参考标注与生成标注的对应关系。没有进入前置匹配集合的形状或标注不能形成可比较关系。
-
-单个工程对象定义为：
-
-$$
-o=(u,t,b,c)
-$$
-
-其中，$u$ 表示对象标识，$t$ 表示对象类型，$b$ 表示包围盒，$c$ 表示对象中心或代表点。
-
-单个标注-对象关系定义为：
-
-$$
-r=(a,o,q,v)
-$$
-
-其中，$a$ 表示标注对象，$o$ 表示被标注指向或描述的工程对象，$q$ 表示关系类型，$v$ 表示关系携带的内容或属性。
-
-关系类型集合为：
-
-$$
-\mathcal{Q}
-=
-\{
-\mathrm{belongs\_to},
-\mathrm{measures\_length},
-\mathrm{measures\_angle},
-\mathrm{describes\_object},
-\mathrm{describes\_route}
-\}
-$$
-
-参考关系 $r=(a,o,q,v)$ 与生成关系 $\hat{r}=(\hat{a},\hat{o},\hat{q},\hat{v})$ 的匹配条件为：
-
-$$
-\operatorname{match}(r,\hat{r})
-=
-\mathbf{1}
-\left(
-(a,\hat{a})\in\mathcal{M}_a
-\land
-(o,\hat{o})\in\mathcal{M}_s
-\land
-q=\hat{q}
-\right)
-$$
-
-匹配结果形成一对一关系匹配集合 $\mathcal{M}_r$，并计算关系完整性：
-
-$$
-F1_{\mathrm{rel}}
-=
-\frac{
-2\operatorname{Precision}_{\mathrm{rel}}\operatorname{Recall}_{\mathrm{rel}}
-}{
-\operatorname{Precision}_{\mathrm{rel}}+\operatorname{Recall}_{\mathrm{rel}}
-}
-$$
-
-Level3 的语义一致性包括：
-
-- 关系完整性 $F1_{\mathrm{rel}}$：参考关系是否被生成关系覆盖，生成关系是否存在多余项。
-- 关联对象一致性 $S_{\mathrm{target}}$：匹配标注是否指向 Level1 中对应的工程对象。
-- 关系类型一致性 $S_{\mathrm{reltype}}$：匹配标注是否表达相同关系类型。
-- 关系属性一致性 $S_{\mathrm{relvalue}}$：匹配关系携带的文本或数值属性是否一致。
-
-Level3 总分为：
-
-$$
-S_{\mathrm{semantic}}
-=
-w_fF1_{\mathrm{rel}}
-+
-w_oS_{\mathrm{target}}
-+
-w_qS_{\mathrm{reltype}}
-+
-w_vS_{\mathrm{relvalue}}
-$$
-
-默认权重为：
-
-$$
-w_f=0.45,\quad
-w_o=0.30,\quad
-w_q=0.15,\quad
-w_v=0.10
-$$
-
-输出指标为：
-
-$$
-\left(
-S_{\mathrm{semantic}},
-F1_{\mathrm{rel}},
-\operatorname{Precision}_{\mathrm{rel}},
-\operatorname{Recall}_{\mathrm{rel}},
-S_{\mathrm{target}},
-S_{\mathrm{reltype}},
-S_{\mathrm{relvalue}}
-\right)
-$$
-
----
+详细定义见 `step_logs/level3_annotation_object_semantics.md`。
 
 ## 层级边界汇总
 
-| 层级 | 只评价 | 不评价 |
+| 层级 | 评价重点 | 主要边界 |
 | --- | --- | --- |
-| Level0 | 全局平移、缩放、旋转 | 局部图元缺失、图元类型、标注、工程语义 |
-| Level1 | 独立形状对象的匹配完整性和参数一致性 | 标注文本、尺寸含义、连接关系、工程语义 |
-| Level2 | 标注与文本对象的匹配完整性、内容、位置、尺度、方向 | 标注指向对象、设备归属、尺寸测量对象、工程语义 |
-| Level3 | 标注与工程对象之间的关系复现 | 工程规范合规、设计可交付性、新增工程规则判断 |
+| Level0 | 全局坐标框架 | 不解释局部对象和语义错误 |
+| Level1 | 形状对象本身 | 不解释标注和工程关系 |
+| Level2 | 标注与文本对象本身 | 不解释标注指向和归属关系 |
+| Level3 | 标注与工程对象关系 | 不解释外部工程规范或设计合规性 |
 
----
+## 与 `step_logs/` 的关系
 
-## 最终输出
+`full_design_v2.md` 只保留体系级说明，用于快速理解每个 Level 评估什么、不评估什么。
 
-当前体系不把四个 Level 强行合并成一个总分。每个 Level 输出独立主分数和子指标，用于定位不同类型的 CAD 生成误差：
+`step_logs/` 是具体 Level 的细化定义来源，用于查看：
 
-- $S_{\mathrm{align}}$ 解释全局坐标框架偏差。
-- $S_{\mathrm{shape}}$ 解释形状级几何内容偏差。
-- $S_{\mathrm{anno}}$ 解释标注与文本对象偏差。
-- $S_{\mathrm{semantic}}$ 解释标注与工程对象关系偏差。
-
-如果需要形成样本级综合判断，可以在具体实验报告中按任务目标设置权重，但该权重不属于 Level0 到 Level3 的基础评估定义。
+- 指标定义。
+- 匹配规则。
+- 计算公式。
+- 阈值和权重。
+- 输出字段。
